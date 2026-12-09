@@ -42,7 +42,7 @@ def test_low_risk_transaction_ingestion_and_history(client: TestClient) -> None:
     assert body["risk_level"] == "LOW"
     assert body["flagged"] is False
     assert body["review_status"] == "NOT_REQUIRED"
-    assert len(body["rule_contributions"]) == 7
+    assert len(body["rule_contributions"]) == 9
 
     hist = client.get("/users/user_low/history")
     assert hist.status_code == 200
@@ -261,15 +261,20 @@ def test_load_sample_dataset(client: TestClient) -> None:
     res = client.post("/dataset/load", headers=AUTH_HEADERS)
     assert res.status_code == 201
     summary = res.json()
-    assert summary["loaded_count"] == 12
-    assert summary["flagged_count"] >= 4
-    assert summary["high_risk_count"] >= 1
+    assert summary["loaded_count"] == 15
+    assert summary["flagged_count"] >= 5
+    assert summary["high_risk_count"] >= 2
 
     # Reloading sample dataset must be idempotent (no duplicate rows)
     res2 = client.post("/dataset/load", headers=AUTH_HEADERS)
     assert res2.status_code == 201
     stats = client.get("/stats").json()
-    assert stats["total_transactions"] == 12
+    assert stats["total_transactions"] == 15
+    assert stats["aml_alerts_count"] >= 2
+
+    aml_only = client.get("/transactions", params={"detection_category": "AML"})
+    assert aml_only.status_code == 200
+    assert aml_only.json()["total"] >= 2
 
 
 def test_api_key_auth_security_headers_and_idempotency(client: TestClient) -> None:
@@ -340,7 +345,7 @@ def test_statistical_zscore_anomaly_and_dashboard_endpoints(client: TestClient) 
 
     ui = client.get("/")
     assert ui.status_code == 200
-    assert "FraudShield — Transaction Anomaly Detection" in ui.text
+    assert "FraudShield — Transaction &amp; AML Anomaly Detection" in ui.text
     assert "content-security-policy" in ui.headers
 
     css = client.get("/static/styles.css")
@@ -406,3 +411,27 @@ def test_rate_limiter_enforces_429(tmp_path: Path) -> None:
     blocked = limited_client.post("/transactions/score", json=payload)
     assert blocked.status_code == 429
     assert "retry-after" in blocked.headers
+
+
+def test_aml_channel_hopping_and_high_risk_jurisdiction(client: TestClient) -> None:
+    channels = ["pos", "web", "api"]
+    last_resp = None
+    for idx, ch in enumerate(channels):
+        r = client.post(
+            "/transactions",
+            json={
+                "user": "launder_user",
+                "amount": 500.0,
+                "timestamp": f"2026-12-09T10:{idx * 15:02d}:00Z",
+                "location": "Panama",
+                "channel": ch,
+            },
+        )
+        assert r.status_code == 201
+        last_resp = r.json()
+
+    assert last_resp is not None
+    assert "CHANNEL_HOPPING" in last_resp["triggered_rules"]
+    assert "HIGH_RISK_JURISDICTION" in last_resp["triggered_rules"]
+    assert last_resp["detection_category"] == "AML"
+    assert last_resp["flagged"] is True

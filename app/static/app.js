@@ -37,7 +37,7 @@ async function api(path, options = {}) {
 
   const res = await fetch(path, { headers, ...options });
   if (res.status === 401) {
-    openAuthModal();
+    document.getElementById("authModal").showModal();
     throw new Error("Analyst API key required");
   }
   if (!res.ok) {
@@ -51,16 +51,14 @@ async function loadStats() {
   const s = await api("/stats");
   document.getElementById("kpiFlagged").textContent = s.flagged_count;
   document.getElementById("kpiHigh").textContent = s.high_risk_count;
+  document.getElementById("kpiAml").textContent = s.aml_alerts_count;
   document.getElementById("kpiPending").textContent = s.pending_review_count;
   document.getElementById("kpiAvg").textContent = s.average_risk_score;
 
   const total = s.total_transactions || 0;
-  const lowPct = total ? (s.low_risk_count / total) * 100 : 0;
-  const medPct = total ? (s.medium_risk_count / total) * 100 : 0;
-  const highPct = total ? (s.high_risk_count / total) * 100 : 0;
-  document.getElementById("segLow").style.width = `${lowPct}%`;
-  document.getElementById("segMed").style.width = `${medPct}%`;
-  document.getElementById("segHigh").style.width = `${highPct}%`;
+  document.getElementById("segLow").style.width = `${total ? (s.low_risk_count / total) * 100 : 0}%`;
+  document.getElementById("segMed").style.width = `${total ? (s.medium_risk_count / total) * 100 : 0}%`;
+  document.getElementById("segHigh").style.width = `${total ? (s.high_risk_count / total) * 100 : 0}%`;
   document.getElementById("distLegend").textContent =
     `LOW ${s.low_risk_count} · MEDIUM ${s.medium_risk_count} · HIGH ${s.high_risk_count}`;
 }
@@ -73,6 +71,18 @@ async function loadAuditBadge() {
     ? `Audit Chain: Verified (${audit.checked_entries})`
     : `Audit Chain: Tamper Detected (#${audit.broken_at_id})`;
   return audit;
+}
+
+function wireTableInteractions(tbody) {
+  tbody.querySelectorAll("tr[data-id]").forEach((row) => {
+    row.addEventListener("click", (e) => {
+      if (e.target.closest(".user-link")) return;
+      selectTransaction(Number(row.dataset.id));
+    });
+  });
+  tbody.querySelectorAll(".user-link").forEach((btn) => {
+    btn.addEventListener("click", () => openUserHistory(btn.dataset.user));
+  });
 }
 
 async function loadTransactions() {
@@ -101,21 +111,42 @@ async function loadTransactions() {
     </tr>
   `).join("");
 
-  tbody.querySelectorAll("tr[data-id]").forEach((row) => {
-    row.addEventListener("click", (e) => {
-      if (e.target.closest(".user-link")) return;
-      selectTransaction(Number(row.dataset.id));
-    });
-  });
+  wireTableInteractions(tbody);
+}
 
-  tbody.querySelectorAll(".user-link").forEach((btn) => {
-    btn.addEventListener("click", () => openUserHistory(btn.dataset.user));
-  });
+async function loadAmlAlerts() {
+  const data = await api("/transactions?detection_category=AML&limit=100");
+  document.getElementById("amlCountLabel").textContent = `${data.total} AML alert(s)`;
+  const tbody = document.getElementById("amlTableBody");
+
+  if (!data.items.length) {
+    tbody.innerHTML = '<tr><td colspan="6" class="empty">No Money Laundering alerts detected yet.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = data.items.map((tx) => {
+    const amlRules = tx.rule_contributions
+      .filter((r) => r.triggered && r.category === "AML")
+      .map((r) => r.rule_name)
+      .join(", ");
+    return `
+      <tr data-id="${tx.id}" class="${tx.id === state.selectedId ? "selected" : ""}">
+        <td>#${tx.id}</td>
+        <td><button type="button" class="user-link" data-user="${escapeHtml(tx.user)}">${escapeHtml(tx.user)}</button></td>
+        <td>$${Number(tx.amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+        <td><span class="badge badge-${escapeHtml(tx.risk_level)}">${tx.risk_score}% ${escapeHtml(tx.risk_level)}</span></td>
+        <td><span class="badge badge-AML">${escapeHtml(amlRules || "AML")}</span></td>
+        <td>${escapeHtml(tx.location || "—")} / ${escapeHtml(tx.channel || "—")}</td>
+      </tr>
+    `;
+  }).join("");
+
+  wireTableInteractions(tbody);
 }
 
 async function selectTransaction(txId) {
   state.selectedId = txId;
-  document.querySelectorAll("#txTableBody tr").forEach((r) => {
+  document.querySelectorAll("tr[data-id]").forEach((r) => {
     r.classList.toggle("selected", Number(r.dataset.id) === txId);
   });
 
@@ -123,7 +154,7 @@ async function selectTransaction(txId) {
   const rulesHtml = tx.rule_contributions.map((r) => `
     <div class="rule-card ${r.triggered ? "triggered" : ""}">
       <div class="rule-head">
-        <span>${escapeHtml(r.rule_name)}</span>
+        <span>${escapeHtml(r.rule_name)} <span class="badge badge-${escapeHtml(r.category)}">${escapeHtml(r.category)}</span></span>
         <span>${r.triggered ? `+${r.points} pts` : "0 pts"}</span>
       </div>
       <div class="rule-reason">${escapeHtml(r.reason)}</div>
@@ -163,12 +194,12 @@ async function selectTransaction(txId) {
     <div class="meta-grid">
       <div class="meta-item"><span>User</span><strong>${escapeHtml(tx.user)}</strong></div>
       <div class="meta-item"><span>Amount</span><strong>$${Number(tx.amount).toFixed(2)}</strong></div>
-      <div class="meta-item"><span>Location</span><strong>${escapeHtml(tx.location || "—")}</strong></div>
-      <div class="meta-item"><span>Channel</span><strong>${escapeHtml(tx.channel || "—")}</strong></div>
-      <div class="meta-item"><span>Recommended Action</span><strong>${escapeHtml(tx.recommended_action)}</strong></div>
+      <div class="meta-item"><span>Category</span><strong>${escapeHtml(tx.detection_category)}</strong></div>
+      <div class="meta-item"><span>Action</span><strong>${escapeHtml(tx.recommended_action)}</strong></div>
+      <div class="meta-item"><span>Location / Channel</span><strong>${escapeHtml(tx.location || "—")} / ${escapeHtml(tx.channel || "—")}</strong></div>
       <div class="meta-item"><span>Review Status</span><strong>${escapeHtml(tx.review_status)}</strong></div>
     </div>
-    <div class="section-subtitle">Rule Contributions</div>
+    <div class="section-subtitle">Rule Contributions (Fraud &amp; AML)</div>
     <div class="rules-list">${rulesHtml}</div>
     ${reviewHtml}
   `;
@@ -214,12 +245,8 @@ async function openUserHistory(username) {
   }
 }
 
-function openAuthModal() {
-  document.getElementById("authModal").showModal();
-}
-
 async function refreshAll() {
-  await Promise.all([loadStats(), loadTransactions(), loadAuditBadge()]);
+  await Promise.all([loadStats(), loadTransactions(), loadAmlAlerts(), loadAuditBadge()]);
 }
 
 document.querySelectorAll(".tab[data-filter]").forEach((tab) => {
@@ -285,7 +312,7 @@ document.getElementById("btnDryRun").addEventListener("click", async () => {
       body: JSON.stringify(readSubmitPayload()),
     });
     dryRunBox.style.display = "block";
-    dryRunBox.innerHTML = `<strong>Dry-Run Preview:</strong> ${escapeHtml(preview.summary)} · Action: <strong>${escapeHtml(preview.recommended_action)}</strong>`;
+    dryRunBox.innerHTML = `<strong>Dry-Run Preview:</strong> ${escapeHtml(preview.summary)} · Category: <strong>${escapeHtml(preview.detection_category)}</strong>`;
   } catch (err) {
     showToast(err.message);
   }
@@ -316,10 +343,10 @@ document.getElementById("btnOpenRules").addEventListener("click", async () => {
     "high_amount_threshold",
     "user_spike_multiplier",
     "rapid_tx_threshold",
-    "rapid_window_seconds",
     "location_change_window_seconds",
     "rolling_volume_threshold",
     "zscore_threshold",
+    "channel_hop_threshold",
   ]) {
     rulesForm[key].value = state.currentRules[key];
   }
@@ -335,10 +362,10 @@ rulesForm.addEventListener("submit", async (e) => {
       high_amount_threshold: Number(fd.get("high_amount_threshold")),
       user_spike_multiplier: Number(fd.get("user_spike_multiplier")),
       rapid_tx_threshold: Number(fd.get("rapid_tx_threshold")),
-      rapid_window_seconds: Number(fd.get("rapid_window_seconds")),
       location_change_window_seconds: Number(fd.get("location_change_window_seconds")),
       rolling_volume_threshold: Number(fd.get("rolling_volume_threshold")),
       zscore_threshold: Number(fd.get("zscore_threshold")),
+      channel_hop_threshold: Number(fd.get("channel_hop_threshold")),
     };
     await api("/rules", { method: "PUT", body: JSON.stringify(payload) });
     rulesModal.close();
@@ -352,7 +379,9 @@ document.getElementById("btnCloseUserModal").addEventListener("click", () => {
   document.getElementById("userModal").close();
 });
 
-document.getElementById("btnOpenAuth").addEventListener("click", openAuthModal);
+document.getElementById("btnOpenAuth").addEventListener("click", () => {
+  document.getElementById("authModal").showModal();
+});
 document.getElementById("btnCancelAuth").addEventListener("click", () => {
   document.getElementById("authModal").close();
 });

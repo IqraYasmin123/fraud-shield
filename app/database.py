@@ -81,6 +81,7 @@ class Database:
                     channel TEXT,
                     risk_score INTEGER NOT NULL,
                     risk_level TEXT NOT NULL,
+                    detection_category TEXT NOT NULL,
                     recommended_action TEXT NOT NULL,
                     summary TEXT NOT NULL,
                     flagged INTEGER NOT NULL,
@@ -101,6 +102,7 @@ class Database:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     transaction_id INTEGER NOT NULL,
                     rule_name TEXT NOT NULL,
+                    category TEXT NOT NULL,
                     triggered INTEGER NOT NULL,
                     points INTEGER NOT NULL,
                     reason TEXT NOT NULL,
@@ -146,9 +148,13 @@ class Database:
             if row is None:
                 return RuleConfig()
             data = json.loads(row["config_json"])
+            if "high_risk_locations" in data and isinstance(data["high_risk_locations"], list):
+                data["high_risk_locations"] = tuple(data["high_risk_locations"])
             return RuleConfig(**data)
 
     def save_rule_config(self, config: RuleConfig) -> RuleConfig:
+        payload = asdict(config)
+        payload["high_risk_locations"] = list(config.high_risk_locations)
         with self.connect() as conn:
             conn.execute(
                 """
@@ -158,7 +164,7 @@ class Database:
                     config_json = excluded.config_json,
                     updated_at = excluded.updated_at
                 """,
-                (json.dumps(asdict(config)), _utc_now_iso()),
+                (json.dumps(payload), _utc_now_iso()),
             )
         return config
 
@@ -210,6 +216,7 @@ class Database:
         channel: str | None,
         risk_score: int,
         risk_level: str,
+        detection_category: str,
         recommended_action: str,
         summary: str,
         flagged: bool,
@@ -222,9 +229,9 @@ class Database:
                 """
                 INSERT INTO transactions (
                     external_id, user, amount, timestamp, location, channel,
-                    risk_score, risk_level, recommended_action, summary,
+                    risk_score, risk_level, detection_category, recommended_action, summary,
                     flagged, review_status, review_notes, reviewed_at, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)
                 """,
                 (
                     external_id,
@@ -235,6 +242,7 @@ class Database:
                     channel,
                     risk_score,
                     risk_level,
+                    detection_category,
                     recommended_action,
                     summary,
                     1 if flagged else 0,
@@ -248,13 +256,14 @@ class Database:
             conn.executemany(
                 """
                 INSERT INTO rule_evaluations (
-                    transaction_id, rule_name, triggered, points, reason
-                ) VALUES (?, ?, ?, ?, ?)
+                    transaction_id, rule_name, category, triggered, points, reason
+                ) VALUES (?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
                         tx_id,
                         c["rule_name"],
+                        c["category"],
                         1 if c["triggered"] else 0,
                         c["points"],
                         c["reason"],
@@ -277,7 +286,7 @@ class Database:
                 return None
             evals = conn.execute(
                 """
-                SELECT rule_name, triggered, points, reason
+                SELECT rule_name, category, triggered, points, reason
                 FROM rule_evaluations
                 WHERE transaction_id = ?
                 ORDER BY id ASC
@@ -300,6 +309,7 @@ class Database:
         *,
         user: str | None = None,
         risk_level: str | None = None,
+        detection_category: str | None = None,
         review_status: str | None = None,
         flagged: bool | None = None,
         min_score: int | None = None,
@@ -320,6 +330,14 @@ class Database:
         if risk_level is not None:
             clauses.append("risk_level = ?")
             params.append(risk_level)
+        if detection_category is not None:
+            if detection_category == "AML":
+                clauses.append("detection_category IN ('AML', 'FRAUD_AND_AML')")
+            elif detection_category == "FRAUD":
+                clauses.append("detection_category IN ('FRAUD', 'FRAUD_AND_AML')")
+            else:
+                clauses.append("detection_category = ?")
+                params.append(detection_category)
         if review_status is not None:
             clauses.append("review_status = ?")
             params.append(review_status)
@@ -370,7 +388,7 @@ class Database:
                 placeholders = ",".join("?" for _ in tx_ids)
                 for er in conn.execute(
                     f"""
-                    SELECT transaction_id, rule_name, triggered, points, reason
+                    SELECT transaction_id, rule_name, category, triggered, points, reason
                     FROM rule_evaluations
                     WHERE transaction_id IN ({placeholders})
                     ORDER BY id ASC
@@ -499,6 +517,8 @@ class Database:
                 SELECT
                     COUNT(*) AS total_transactions,
                     COALESCE(SUM(CASE WHEN flagged = 1 THEN 1 ELSE 0 END), 0) AS flagged_count,
+                    COALESCE(SUM(CASE WHEN flagged = 1 AND detection_category IN ('FRAUD', 'FRAUD_AND_AML') THEN 1 ELSE 0 END), 0) AS fraud_alerts_count,
+                    COALESCE(SUM(CASE WHEN flagged = 1 AND detection_category IN ('AML', 'FRAUD_AND_AML') THEN 1 ELSE 0 END), 0) AS aml_alerts_count,
                     COALESCE(SUM(CASE WHEN risk_level = 'HIGH' THEN 1 ELSE 0 END), 0) AS high_risk_count,
                     COALESCE(SUM(CASE WHEN risk_level = 'MEDIUM' THEN 1 ELSE 0 END), 0) AS medium_risk_count,
                     COALESCE(SUM(CASE WHEN risk_level = 'LOW' THEN 1 ELSE 0 END), 0) AS low_risk_count,
@@ -520,6 +540,7 @@ class Database:
         contributions = [
             {
                 "rule_name": er["rule_name"],
+                "category": er["category"],
                 "triggered": bool(er["triggered"]),
                 "points": er["points"],
                 "reason": er["reason"],
@@ -536,6 +557,7 @@ class Database:
             "channel": row["channel"],
             "risk_score": row["risk_score"],
             "risk_level": row["risk_level"],
+            "detection_category": row["detection_category"],
             "recommended_action": row["recommended_action"],
             "summary": row["summary"],
             "flagged": bool(row["flagged"]),

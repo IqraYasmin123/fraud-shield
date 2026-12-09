@@ -35,6 +35,18 @@ class RecommendedAction(str, Enum):
     HOLD_AND_ESCALATE = "HOLD_AND_ESCALATE"
 
 
+class DetectionCategory(str, Enum):
+    NONE = "NONE"
+    FRAUD = "FRAUD"
+    AML = "AML"
+    FRAUD_AND_AML = "FRAUD_AND_AML"
+
+
+class RuleCategory(str, Enum):
+    FRAUD = "FRAUD"
+    AML = "AML"
+
+
 class TransactionCreate(BaseModel):
     external_id: str | None = Field(
         default=None,
@@ -78,6 +90,7 @@ class BatchTransactionCreate(BaseModel):
 
 class RuleContribution(BaseModel):
     rule_name: str
+    category: RuleCategory
     triggered: bool
     points: int
     reason: str
@@ -91,6 +104,7 @@ class ScorePreviewResponse(BaseModel):
     channel: str | None
     risk_score: int
     risk_level: RiskLevel
+    detection_category: DetectionCategory
     recommended_action: RecommendedAction
     summary: str
     flagged: bool
@@ -116,6 +130,7 @@ class TransactionResponse(BaseModel):
     channel: str | None
     risk_score: int
     risk_level: RiskLevel
+    detection_category: DetectionCategory
     recommended_action: RecommendedAction
     summary: str
     flagged: bool
@@ -193,6 +208,15 @@ class RuleConfigSchema(BaseModel):
     structuring_min_count: int = Field(default=2, ge=2)
     structuring_points: int = Field(default=30, ge=0, le=100)
 
+    channel_hop_enabled: bool = True
+    channel_hop_window_seconds: int = Field(default=3600, ge=1)
+    channel_hop_threshold: int = Field(default=3, ge=2)
+    channel_hop_points: int = Field(default=25, ge=0, le=100)
+
+    high_risk_jurisdiction_enabled: bool = True
+    high_risk_locations: list[str] = Field(default_factory=lambda: ["Cayman Islands", "Panama", "Offshore"])
+    high_risk_jurisdiction_points: int = Field(default=30, ge=0, le=100)
+
     medium_risk_threshold: int = Field(default=30, ge=1, le=100)
     high_risk_threshold: int = Field(default=60, ge=1, le=100)
 
@@ -217,6 +241,8 @@ class DatasetLoadResponse(BaseModel):
 class DashboardStatsResponse(BaseModel):
     total_transactions: int
     flagged_count: int
+    fraud_alerts_count: int
+    aml_alerts_count: int
     high_risk_count: int
     medium_risk_count: int
     low_risk_count: int

@@ -50,6 +50,17 @@ class RuleConfig:
     structuring_min_count: int = 2
     structuring_points: int = 30
 
+    # AML Channel hopping / layering detection
+    channel_hop_enabled: bool = True
+    channel_hop_window_seconds: int = 3600
+    channel_hop_threshold: int = 3
+    channel_hop_points: int = 25
+
+    # AML High-risk jurisdiction watchlist
+    high_risk_jurisdiction_enabled: bool = True
+    high_risk_locations: tuple[str, ...] = ("Cayman Islands", "Panama", "Offshore")
+    high_risk_jurisdiction_points: int = 30
+
     # Risk level thresholds (score is 0..100)
     medium_risk_threshold: int = 30
     high_risk_threshold: int = 60

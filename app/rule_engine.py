@@ -8,13 +8,14 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .config import RuleConfig
-from .schemas import RecommendedAction, RiskLevel
+from .schemas import DetectionCategory, RecommendedAction, RiskLevel, RuleCategory
 
 
 @dataclass(frozen=True)
 class EvaluationResult:
     risk_score: int
     risk_level: RiskLevel
+    detection_category: DetectionCategory
     recommended_action: RecommendedAction
     summary: str
     flagged: bool
@@ -62,6 +63,7 @@ def evaluate_transaction(
     amount: float,
     timestamp: datetime,
     location: str | None,
+    channel: str | None = None,
     history: list[dict[str, Any]],
     config: RuleConfig,
 ) -> EvaluationResult:
@@ -76,6 +78,7 @@ def evaluate_transaction(
         contributions.append(
             {
                 "rule_name": "HIGH_AMOUNT",
+                "category": RuleCategory.FRAUD.value,
                 "triggered": triggered,
                 "points": config.high_amount_points if triggered else 0,
                 "reason": (
@@ -105,6 +108,7 @@ def evaluate_transaction(
         contributions.append(
             {
                 "rule_name": "USER_AMOUNT_SPIKE",
+                "category": RuleCategory.FRAUD.value,
                 "triggered": triggered,
                 "points": config.user_spike_points if triggered else 0,
                 "reason": reason,
@@ -122,6 +126,7 @@ def evaluate_transaction(
         contributions.append(
             {
                 "rule_name": "RAPID_REPEATED_TRANSACTIONS",
+                "category": RuleCategory.FRAUD.value,
                 "triggered": triggered,
                 "points": config.rapid_tx_points if triggered else 0,
                 "reason": (
@@ -157,13 +162,14 @@ def evaluate_transaction(
         contributions.append(
             {
                 "rule_name": "SUDDEN_LOCATION_CHANGE",
+                "category": RuleCategory.FRAUD.value,
                 "triggered": triggered,
                 "points": config.location_change_points if triggered else 0,
                 "reason": reason,
             }
         )
 
-    # 5. Rolling time-window cumulative volume
+    # 5. Rolling time-window cumulative volume (AML)
     if config.rolling_volume_enabled:
         vol_cutoff = tx_time - timedelta(seconds=config.rolling_window_seconds)
         prior_volume = sum(
@@ -176,6 +182,7 @@ def evaluate_transaction(
         contributions.append(
             {
                 "rule_name": "ROLLING_WINDOW_VOLUME",
+                "category": RuleCategory.AML.value,
                 "triggered": triggered,
                 "points": config.rolling_volume_points if triggered else 0,
                 "reason": (
@@ -220,13 +227,14 @@ def evaluate_transaction(
         contributions.append(
             {
                 "rule_name": "STATISTICAL_ZSCORE_ANOMALY",
+                "category": RuleCategory.FRAUD.value,
                 "triggered": triggered,
                 "points": config.zscore_points if triggered else 0,
                 "reason": reason,
             }
         )
 
-    # 7. Anti-structuring / smurfing detection (multiple transactions just below high_amount_threshold)
+    # 7. Anti-structuring / smurfing detection (AML)
     if config.structuring_enabled:
         lower_bound = config.high_amount_threshold * config.structuring_lower_ratio
         upper_bound = config.high_amount_threshold
@@ -243,6 +251,7 @@ def evaluate_transaction(
         contributions.append(
             {
                 "rule_name": "STRUCTURING_DETECTION",
+                "category": RuleCategory.AML.value,
                 "triggered": triggered,
                 "points": config.structuring_points if triggered else 0,
                 "reason": (
@@ -250,6 +259,50 @@ def evaluate_transaction(
                     f"within {config.structuring_window_seconds}s"
                     if triggered
                     else f"No structuring pattern ({band_count} in {lower_bound:.0f}–{upper_bound:.0f} band)"
+                ),
+            }
+        )
+
+    # 8. AML Channel hopping / layering detection
+    if config.channel_hop_enabled:
+        hop_cutoff = tx_time - timedelta(seconds=config.channel_hop_window_seconds)
+        channels = {
+            str(tx["channel"]).lower()
+            for tx in prior
+            if tx.get("channel") and hop_cutoff <= parse_timestamp(tx["timestamp"]) <= tx_time
+        }
+        if channel:
+            channels.add(channel.lower())
+        triggered = len(channels) >= config.channel_hop_threshold
+        contributions.append(
+            {
+                "rule_name": "CHANNEL_HOPPING",
+                "category": RuleCategory.AML.value,
+                "triggered": triggered,
+                "points": config.channel_hop_points if triggered else 0,
+                "reason": (
+                    f"Used {len(channels)} distinct channels ({', '.join(sorted(channels))}) "
+                    f"within {config.channel_hop_window_seconds}s"
+                    if triggered
+                    else f"{len(channels)} distinct channel(s) within {config.channel_hop_window_seconds}s"
+                ),
+            }
+        )
+
+    # 9. AML High-risk jurisdiction watchlist
+    if config.high_risk_jurisdiction_enabled:
+        watchlist = {loc.strip().lower() for loc in config.high_risk_locations if loc.strip()}
+        triggered = bool(location and location.strip().lower() in watchlist)
+        contributions.append(
+            {
+                "rule_name": "HIGH_RISK_JURISDICTION",
+                "category": RuleCategory.AML.value,
+                "triggered": triggered,
+                "points": config.high_risk_jurisdiction_points if triggered else 0,
+                "reason": (
+                    f"Location '{location}' is on the high-risk AML jurisdiction watchlist"
+                    if triggered
+                    else "Location is not on the high-risk AML watchlist"
                 ),
             }
         )
@@ -268,7 +321,20 @@ def evaluate_transaction(
         recommended_action = RecommendedAction.AUTO_APPROVE
 
     flagged = risk_level in (RiskLevel.MEDIUM, RiskLevel.HIGH)
-    triggered_rules = [c["rule_name"] for c in contributions if c["triggered"]]
+    triggered_items = [c for c in contributions if c["triggered"]]
+    triggered_rules = [c["rule_name"] for c in triggered_items]
+    has_fraud = any(c["category"] == RuleCategory.FRAUD.value for c in triggered_items)
+    has_aml = any(c["category"] == RuleCategory.AML.value for c in triggered_items)
+
+    if has_fraud and has_aml:
+        detection_category = DetectionCategory.FRAUD_AND_AML
+    elif has_aml:
+        detection_category = DetectionCategory.AML
+    elif has_fraud:
+        detection_category = DetectionCategory.FRAUD
+    else:
+        detection_category = DetectionCategory.NONE
+
     if triggered_rules:
         summary = f"{risk_level.value} risk ({risk_score}/100): triggered {', '.join(triggered_rules)}"
     else:
@@ -277,6 +343,7 @@ def evaluate_transaction(
     return EvaluationResult(
         risk_score=risk_score,
         risk_level=risk_level,
+        detection_category=detection_category,
         recommended_action=recommended_action,
         summary=summary,
         flagged=flagged,

@@ -82,5 +82,26 @@
     "timestamp": "2026-12-04T09:30:00Z",
     "location": "Dubai",
     "channel": "web"
+  },
+  {
+    "user": "elena",
+    "amount": 4100.00,
+    "timestamp": "2026-12-05T10:00:00Z",
+    "location": "Panama",
+    "channel": "pos"
+  },
+  {
+    "user": "elena",
+    "amount": 4250.00,
+    "timestamp": "2026-12-05T10:15:00Z",
+    "location": "Panama",
+    "channel": "web"
+  },
+  {
+    "user": "elena",
+    "amount": 4400.00,
+    "timestamp": "2026-12-05T10:30:00Z",
+    "location": "Panama",
+    "channel": "api"
   }
 ]

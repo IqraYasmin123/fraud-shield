@@ -3,17 +3,30 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FraudShield — Transaction Anomaly Detection</title>
+  <title>FraudShield — Transaction &amp; AML Anomaly Detection</title>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
   <div class="shell">
     <header>
       <div class="brand">
-        <div class="brand-badge">FS</div>
+        <svg class="logo-svg" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="FraudShield Prism Logo">
+          <defs>
+            <linearGradient id="fsPrism" x1="6" y1="4" x2="42" y2="44" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#38bdf8" />
+              <stop offset="55%" stop-color="#6366f1" />
+              <stop offset="100%" stop-color="#c084fc" />
+            </linearGradient>
+          </defs>
+          <polygon points="24,3 42,13.5 42,34.5 24,45 6,34.5 6,13.5" fill="url(#fsPrism)" fill-opacity="0.18" stroke="url(#fsPrism)" stroke-width="2.2" />
+          <polygon points="24,10 35,16.5 35,29.5 24,36 13,29.5 13,16.5" stroke="#38bdf8" stroke-width="1.6" fill="none" opacity="0.85" />
+          <polyline points="14,24 20,24 23,18 26,30 29,24 34,24" stroke="#f8fafc" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+          <circle cx="24" cy="10" r="2.2" fill="#38bdf8" />
+          <circle cx="24" cy="36" r="2.2" fill="#c084fc" />
+        </svg>
         <div>
           <h1>FraudShield</h1>
-          <p>Transaction Anomaly Detection &amp; Investigation</p>
+          <p>Transaction Anomaly &amp; Money Laundering Detection</p>
         </div>
       </div>
       <div class="actions">
@@ -43,6 +56,13 @@
       </div>
       <div class="kpi">
         <div class="kpi-top">
+          <span class="kpi-label">AML Alerts</span>
+          <span class="kpi-dot dot-purple"></span>
+        </div>
+        <div class="kpi-value" id="kpiAml">0</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-top">
           <span class="kpi-label">Pending Review</span>
           <span class="kpi-dot dot-sky"></span>
         </div>
@@ -68,44 +88,76 @@
     </section>
 
     <section class="workspace">
-      <div class="panel">
-        <div class="panel-header">
-          <div class="panel-title">Transactions &amp; Anomaly Alerts</div>
-          <span id="txCountLabel" class="record-count">0 records</span>
+      <div class="left-stack">
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              Transactions &amp; Fraud Detection
+              <span class="section-pill pill-fraud">Fraud</span>
+            </div>
+            <span id="txCountLabel" class="record-count">0 records</span>
+          </div>
+          <div class="filters">
+            <button class="tab active" data-filter="all">All</button>
+            <button class="tab" data-filter="flagged">Flagged</button>
+            <button class="tab" data-filter="PENDING">Pending Review</button>
+            <button class="tab" data-filter="CONFIRMED_SUSPICIOUS">Confirmed</button>
+            <button class="tab" data-filter="CLEARED">Cleared</button>
+            <input id="searchUser" class="search-input" type="search" placeholder="Filter by user..." />
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>User</th>
+                  <th>Amount</th>
+                  <th>Risk</th>
+                  <th>Status</th>
+                  <th>Location / Channel</th>
+                </tr>
+              </thead>
+              <tbody id="txTableBody">
+                <tr><td colspan="6" class="empty">No transactions yet. Click "Load Sample Dataset" or "+ Submit Transaction".</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
-        <div class="filters">
-          <button class="tab active" data-filter="all">All</button>
-          <button class="tab" data-filter="flagged">Flagged</button>
-          <button class="tab" data-filter="PENDING">Pending Review</button>
-          <button class="tab" data-filter="CONFIRMED_SUSPICIOUS">Confirmed</button>
-          <button class="tab" data-filter="CLEARED">Cleared</button>
-          <input id="searchUser" class="search-input" type="search" placeholder="Filter by user..." />
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>User</th>
-                <th>Amount</th>
-                <th>Risk</th>
-                <th>Status</th>
-                <th>Location / Channel</th>
-              </tr>
-            </thead>
-            <tbody id="txTableBody">
-              <tr><td colspan="6" class="empty">No transactions yet. Click "Load Sample Dataset" or "+ Submit Transaction".</td></tr>
-            </tbody>
-          </table>
+
+        <div class="panel panel-aml">
+          <div class="panel-header">
+            <div class="panel-title">
+              Money Laundering (AML) Monitoring
+              <span class="section-pill pill-aml">AML Compliance</span>
+            </div>
+            <span id="amlCountLabel" class="record-count">0 AML alerts</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>User</th>
+                  <th>Amount</th>
+                  <th>Risk</th>
+                  <th>AML Triggers</th>
+                  <th>Location / Channel</th>
+                </tr>
+              </thead>
+              <tbody id="amlTableBody">
+                <tr><td colspan="6" class="empty">No Money Laundering alerts detected yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 
-      <div class="panel">
+      <div class="panel detail-panel">
         <div class="panel-header">
           <div class="panel-title">Transaction Analysis</div>
         </div>
         <div id="detailPanel" class="detail-body">
-          <div class="empty">Select a transaction from the table to inspect its risk score breakdown and review options.</div>
+          <div class="empty">Select any transaction from Fraud or AML Monitoring to inspect its risk score breakdown and review options.</div>
         </div>
       </div>
     </section>
@@ -118,7 +170,7 @@
         <label>User <input name="user" required placeholder="e.g. alice" /></label>
         <label>Amount <input name="amount" type="number" step="0.01" min="0.01" required placeholder="e.g. 6500" /></label>
         <label>Timestamp (ISO UTC) <input name="timestamp" required /></label>
-        <label>Location <input name="location" placeholder="e.g. London" /></label>
+        <label>Location <input name="location" placeholder="e.g. London or Panama" /></label>
         <label>Channel <input name="channel" placeholder="e.g. web, mobile, pos, api" /></label>
       </div>
       <div id="dryRunResult" class="dry-run-box"></div>
@@ -132,15 +184,15 @@
 
   <dialog id="rulesModal">
     <form id="rulesForm">
-      <h3>Configure Detection Rules</h3>
+      <h3>Configure Fraud &amp; AML Rules</h3>
       <div class="form-grid">
         <label>High Amount Threshold <input name="high_amount_threshold" type="number" step="0.01" required /></label>
         <label>User Spike Multiplier <input name="user_spike_multiplier" type="number" step="0.1" required /></label>
         <label>Rapid Tx Threshold (count) <input name="rapid_tx_threshold" type="number" min="2" required /></label>
-        <label>Rapid Window (seconds) <input name="rapid_window_seconds" type="number" min="1" required /></label>
         <label>Location Change Window (seconds) <input name="location_change_window_seconds" type="number" min="1" required /></label>
-        <label>Rolling Volume Threshold <input name="rolling_volume_threshold" type="number" step="0.01" required /></label>
+        <label>Rolling Volume Threshold (AML) <input name="rolling_volume_threshold" type="number" step="0.01" required /></label>
         <label>Z-Score Deviation Threshold <input name="zscore_threshold" type="number" step="0.1" required /></label>
+        <label>Channel Hop Threshold (AML) <input name="channel_hop_threshold" type="number" min="2" required /></label>
       </div>
       <div class="modal-footer">
         <button type="button" id="btnCancelRules">Cancel</button>

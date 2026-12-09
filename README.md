@@ -9,14 +9,10 @@ A prototype backend service and investigation dashboard that evaluates payment t
 ## Key Features
 - **Transaction Ingestion & Idempotency**: `POST /transactions` and `POST /transactions/batch` with optional `external_id` deduplication.
 - **Dry-Run Scoring**: `POST /transactions/score` evaluates a transaction against user history without persisting.
-- **7 Configurable Detection Rules** (`GET /rules`, `PUT /rules`):
-  1. `HIGH_AMOUNT` — Single transaction exceeds configurable threshold (default `5000.0`).
-  2. `USER_AMOUNT_SPIKE` — Amount exceeds multiplier of the user's historical average (default `3.0x`).
-  3. `RAPID_REPEATED_TRANSACTIONS` — Burst of transactions within a rolling time window (default `3+` in `300s`).
-  4. `SUDDEN_LOCATION_CHANGE` — Location change within a rolling window (default `3600s`).
-  5. `ROLLING_WINDOW_VOLUME` — Cumulative rolling 24h volume exceeds threshold (default `10000.0`).
-  6. `STATISTICAL_ZSCORE_ANOMALY` — Pure-Python Z-score deviation vs user's historical distribution (default `>= 2.5`).
-  7. `STRUCTURING_DETECTION` — Detects smurfing (multiple near-threshold transactions between `70%–99.9%` of `high_amount_threshold`).
+- **9 Configurable Detection Rules** (`GET /rules`, `PUT /rules`):
+  - **Fraud Rules**: `HIGH_AMOUNT`, `USER_AMOUNT_SPIKE`, `RAPID_REPEATED_TRANSACTIONS`, `SUDDEN_LOCATION_CHANGE`, `STATISTICAL_ZSCORE_ANOMALY`.
+  - **Money Laundering (AML) Rules**: `ROLLING_WINDOW_VOLUME`, `STRUCTURING_DETECTION` (smurfing), `CHANNEL_HOPPING` (layering across `3+` channels), `HIGH_RISK_JURISDICTION` (configurable watchlist).
+- **Separate Fraud & AML Views**: Filter via `GET /transactions?detection_category=AML` or inspect both dedicated sections in the Glassmorphism Dashboard (`/`).
 - **Explainable Scoring & Actionability**: Returns `risk_score`, `risk_level`, `recommended_action` (`AUTO_APPROVE`, `QUEUE_FOR_REVIEW`, `HOLD_AND_ESCALATE`), `summary`, and per-rule `rule_contributions`.
 - **Analyst Review Workflow & SHA-256 Audit Chain**: `PATCH /transactions/{tx_id}/review` marks flagged transactions as `REVIEWED`, `CONFIRMED_SUSPICIOUS`, or `CLEARED` while chaining every transition in a verifiable SHA-256 audit log (`GET /audit/verify`).
 - **Security Controls**: `X-API-Key` authentication on privileged endpoints (`FRAUDSHIELD_API_KEY`, default `fraudshield-dev-key`), sliding-window rate limiting (`429 Too Many Requests`), strict `Content-Security-Policy` headers, XSS-escaped dashboard UI, and SQLite WAL persistence.

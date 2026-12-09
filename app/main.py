@@ -24,6 +24,7 @@ from .schemas import (
     BatchTransactionCreate,
     DashboardStatsResponse,
     DatasetLoadResponse,
+    DetectionCategory,
     ReviewStatus,
     ReviewUpdate,
     RiskLevel,
@@ -54,6 +55,7 @@ def _ingest_single(db: Database, payload: TransactionCreate) -> dict[str, Any]:
         amount=payload.amount,
         timestamp=payload.timestamp,
         location=payload.location,
+        channel=payload.channel,
         history=history,
         config=config,
     )
@@ -67,6 +69,7 @@ def _ingest_single(db: Database, payload: TransactionCreate) -> dict[str, Any]:
         channel=payload.channel,
         risk_score=result.risk_score,
         risk_level=result.risk_level.value,
+        detection_category=result.detection_category.value,
         recommended_action=result.recommended_action.value,
         summary=result.summary,
         flagged=result.flagged,
@@ -196,6 +199,7 @@ def create_app(
             amount=payload.amount,
             timestamp=payload.timestamp,
             location=payload.location,
+            channel=payload.channel,
             history=history,
             config=config,
         )
@@ -207,6 +211,7 @@ def create_app(
             "channel": payload.channel,
             "risk_score": result.risk_score,
             "risk_level": result.risk_level,
+            "detection_category": result.detection_category,
             "recommended_action": result.recommended_action,
             "summary": result.summary,
             "flagged": result.flagged,
@@ -223,6 +228,7 @@ def create_app(
     def search_transactions(
         user: str | None = Query(default=None),
         risk_level: RiskLevel | None = Query(default=None),
+        detection_category: DetectionCategory | None = Query(default=None),
         review_status: ReviewStatus | None = Query(default=None),
         flagged: bool | None = Query(default=None),
         min_score: int | None = Query(default=None, ge=0, le=100),
@@ -237,6 +243,7 @@ def create_app(
         items, total = db.search_transactions(
             user=user,
             risk_level=risk_level.value if risk_level else None,
+            detection_category=detection_category.value if detection_category else None,
             review_status=review_status.value if review_status else None,
             flagged=flagged,
             min_score=min_score,
@@ -328,7 +335,9 @@ def create_app(
         summary="Get current configurable rule thresholds and weights",
     )
     def get_rules() -> dict[str, Any]:
-        return asdict(db.get_rule_config())
+        data = asdict(db.get_rule_config())
+        data["high_risk_locations"] = list(data["high_risk_locations"])
+        return data
 
     @application.put(
         "/rules",
@@ -338,8 +347,12 @@ def create_app(
         dependencies=[Depends(require_api_key)],
     )
     def update_rules(payload: RuleConfigSchema) -> dict[str, Any]:
-        saved = db.save_rule_config(RuleConfig(**payload.model_dump()))
-        return asdict(saved)
+        raw = payload.model_dump()
+        raw["high_risk_locations"] = tuple(raw["high_risk_locations"])
+        saved = db.save_rule_config(RuleConfig(**raw))
+        out = asdict(saved)
+        out["high_risk_locations"] = list(out["high_risk_locations"])
+        return out
 
     @application.post(
         "/dataset/load",
