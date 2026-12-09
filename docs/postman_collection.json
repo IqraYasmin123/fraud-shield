@@ -1,0 +1,123 @@
+{
+  "info": {
+    "name": "FraudShield — Transaction Anomaly Detection Engine",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Postman collection for FraudShield APIs: ingestion, dry-run scoring, search, user history, review workflow, rules configuration, audit chain verification, and sample dataset loading."
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8000"
+    },
+    {
+      "key": "apiKey",
+      "value": "fraudshield-dev-key"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health Check",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/health"
+      }
+    },
+    {
+      "name": "Dashboard KPIs",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/stats"
+      }
+    },
+    {
+      "name": "Load Sample Dataset",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "X-API-Key", "value": "{{apiKey}}"}],
+        "url": "{{baseUrl}}/dataset/load"
+      }
+    },
+    {
+      "name": "Submit Transaction",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"external_id\": \"tx-demo-101\",\n  \"user\": \"alice\",\n  \"amount\": 6500.0,\n  \"timestamp\": \"2026-12-09T10:00:00Z\",\n  \"location\": \"London\",\n  \"channel\": \"web\"\n}"
+        },
+        "url": "{{baseUrl}}/transactions"
+      }
+    },
+    {
+      "name": "Score Transaction (Dry Run)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"user\": \"alice\",\n  \"amount\": 6500.0,\n  \"timestamp\": \"2026-12-09T10:00:00Z\",\n  \"location\": \"London\",\n  \"channel\": \"web\"\n}"
+        },
+        "url": "{{baseUrl}}/transactions/score"
+      }
+    },
+    {
+      "name": "Search Flagged Transactions",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/transactions?flagged=true"
+      }
+    },
+    {
+      "name": "Review Transaction",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {"key": "Content-Type", "value": "application/json"},
+          {"key": "X-API-Key", "value": "{{apiKey}}"}
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"CONFIRMED_SUSPICIOUS\",\n  \"notes\": \"Verified anomalous location jump and amount spike\",\n  \"reviewed_by\": \"analyst\"\n}"
+        },
+        "url": "{{baseUrl}}/transactions/4/review"
+      }
+    },
+    {
+      "name": "Verify SHA-256 Audit Chain",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/audit/verify"
+      }
+    },
+    {
+      "name": "Get User History",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/users/alice/history"
+      }
+    },
+    {
+      "name": "Get Rules Configuration",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/rules"
+      }
+    },
+    {
+      "name": "Update Rules Configuration",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {"key": "Content-Type", "value": "application/json"},
+          {"key": "X-API-Key", "value": "{{apiKey}}"}
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"high_amount_enabled\": true,\n  \"high_amount_threshold\": 5000.0,\n  \"high_amount_points\": 35,\n  \"user_spike_enabled\": true,\n  \"user_spike_multiplier\": 3.0,\n  \"user_spike_min_history\": 2,\n  \"user_spike_points\": 25,\n  \"rapid_tx_enabled\": true,\n  \"rapid_window_seconds\": 300,\n  \"rapid_tx_threshold\": 3,\n  \"rapid_tx_points\": 30,\n  \"location_change_enabled\": true,\n  \"location_change_window_seconds\": 3600,\n  \"location_change_points\": 30,\n  \"rolling_volume_enabled\": true,\n  \"rolling_window_seconds\": 86400,\n  \"rolling_volume_threshold\": 10000.0,\n  \"rolling_volume_points\": 30,\n  \"zscore_enabled\": true,\n  \"zscore_min_history\": 3,\n  \"zscore_threshold\": 2.5,\n  \"zscore_points\": 25,\n  \"structuring_enabled\": true,\n  \"structuring_window_seconds\": 86400,\n  \"structuring_lower_ratio\": 0.7,\n  \"structuring_min_count\": 2,\n  \"structuring_points\": 30,\n  \"medium_risk_threshold\": 30,\n  \"high_risk_threshold\": 60\n}"
+        },
+        "url": "{{baseUrl}}/rules"
+      }
+    }
+  ]
+}

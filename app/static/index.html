@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FraudShield — Transaction Anomaly Detection</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <div class="brand">
+        <div class="brand-badge">FS</div>
+        <div>
+          <h1>FraudShield</h1>
+          <p>Transaction Anomaly Detection &amp; Investigation</p>
+        </div>
+      </div>
+      <div class="actions">
+        <button id="btnVerifyAudit" class="audit-pill" title="Verify SHA-256 audit log chain">Audit Chain: Checking...</button>
+        <button id="btnOpenAuth">Analyst Key</button>
+        <button id="btnLoadSample" class="btn-primary">Load Sample Dataset</button>
+        <button id="btnOpenSubmit">+ Submit Transaction</button>
+        <button id="btnOpenRules">Configure Rules</button>
+        <a class="btn-link" href="/docs" target="_blank" rel="noopener">Swagger Docs</a>
+      </div>
+    </header>
+
+    <section class="kpis">
+      <div class="kpi">
+        <div class="kpi-top">
+          <span class="kpi-label">Flagged Transactions</span>
+          <span class="kpi-dot dot-amber"></span>
+        </div>
+        <div class="kpi-value" id="kpiFlagged">0</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-top">
+          <span class="kpi-label">High Risk Alerts</span>
+          <span class="kpi-dot dot-rose"></span>
+        </div>
+        <div class="kpi-value" id="kpiHigh">0</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-top">
+          <span class="kpi-label">Pending Review</span>
+          <span class="kpi-dot dot-sky"></span>
+        </div>
+        <div class="kpi-value" id="kpiPending">0</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-top">
+          <span class="kpi-label">Avg Risk Score</span>
+          <span class="kpi-dot dot-emerald"></span>
+        </div>
+        <div class="kpi-value" id="kpiAvg">0</div>
+      </div>
+    </section>
+
+    <section class="dist-bar-card">
+      <span class="dist-label">Risk Distribution</span>
+      <div class="dist-track">
+        <div id="segLow" class="seg-low"></div>
+        <div id="segMed" class="seg-med"></div>
+        <div id="segHigh" class="seg-high"></div>
+      </div>
+      <span id="distLegend" class="dist-legend">LOW 0 · MEDIUM 0 · HIGH 0</span>
+    </section>
+
+    <section class="workspace">
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">Transactions &amp; Anomaly Alerts</div>
+          <span id="txCountLabel" class="record-count">0 records</span>
+        </div>
+        <div class="filters">
+          <button class="tab active" data-filter="all">All</button>
+          <button class="tab" data-filter="flagged">Flagged</button>
+          <button class="tab" data-filter="PENDING">Pending Review</button>
+          <button class="tab" data-filter="CONFIRMED_SUSPICIOUS">Confirmed</button>
+          <button class="tab" data-filter="CLEARED">Cleared</button>
+          <input id="searchUser" class="search-input" type="search" placeholder="Filter by user..." />
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>User</th>
+                <th>Amount</th>
+                <th>Risk</th>
+                <th>Status</th>
+                <th>Location / Channel</th>
+              </tr>
+            </thead>
+            <tbody id="txTableBody">
+              <tr><td colspan="6" class="empty">No transactions yet. Click "Load Sample Dataset" or "+ Submit Transaction".</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">Transaction Analysis</div>
+        </div>
+        <div id="detailPanel" class="detail-body">
+          <div class="empty">Select a transaction from the table to inspect its risk score breakdown and review options.</div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <dialog id="submitModal">
+    <form id="submitForm">
+      <h3>Submit Transaction for Scoring</h3>
+      <div class="form-grid">
+        <label>User <input name="user" required placeholder="e.g. alice" /></label>
+        <label>Amount <input name="amount" type="number" step="0.01" min="0.01" required placeholder="e.g. 6500" /></label>
+        <label>Timestamp (ISO UTC) <input name="timestamp" required /></label>
+        <label>Location <input name="location" placeholder="e.g. London" /></label>
+        <label>Channel <input name="channel" placeholder="e.g. web, mobile, pos, api" /></label>
+      </div>
+      <div id="dryRunResult" class="dry-run-box"></div>
+      <div class="modal-footer">
+        <button type="button" id="btnCancelSubmit">Cancel</button>
+        <button type="button" id="btnDryRun">Preview Score (Dry Run)</button>
+        <button type="submit" class="btn-primary">Submit &amp; Persist</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="rulesModal">
+    <form id="rulesForm">
+      <h3>Configure Detection Rules</h3>
+      <div class="form-grid">
+        <label>High Amount Threshold <input name="high_amount_threshold" type="number" step="0.01" required /></label>
+        <label>User Spike Multiplier <input name="user_spike_multiplier" type="number" step="0.1" required /></label>
+        <label>Rapid Tx Threshold (count) <input name="rapid_tx_threshold" type="number" min="2" required /></label>
+        <label>Rapid Window (seconds) <input name="rapid_window_seconds" type="number" min="1" required /></label>
+        <label>Location Change Window (seconds) <input name="location_change_window_seconds" type="number" min="1" required /></label>
+        <label>Rolling Volume Threshold <input name="rolling_volume_threshold" type="number" step="0.01" required /></label>
+        <label>Z-Score Deviation Threshold <input name="zscore_threshold" type="number" step="0.1" required /></label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btnCancelRules">Cancel</button>
+        <button type="submit" class="btn-primary">Save Rules</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="userModal">
+    <h3>User Risk Profile &amp; Rolling Window</h3>
+    <div id="userHistoryBody" style="margin-top:14px;"></div>
+    <div class="modal-footer">
+      <button type="button" id="btnCloseUserModal" class="btn-primary">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="authModal">
+    <form id="authForm">
+      <h3>Analyst Session Key</h3>
+      <div class="form-grid">
+        <label>X-API-Key <input name="api_key" type="password" required placeholder="Enter analyst API key (default: fraudshield-dev-key)" /></label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btnCancelAuth">Cancel</button>
+        <button type="submit" class="btn-primary">Unlock Actions</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
