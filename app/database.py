@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import asdict
@@ -13,7 +14,11 @@ from typing import Any, Iterator
 
 from .config import RuleConfig
 
-DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "fraudshield.db"
+DEFAULT_DB_PATH = (
+    Path(os.getenv("FRAUDSHIELD_DB_PATH"))
+    if os.getenv("FRAUDSHIELD_DB_PATH")
+    else (Path("/tmp/fraudshield.db") if os.getenv("VERCEL") else Path(__file__).resolve().parent.parent / "fraudshield.db")
+)
 
 
 def _utc_now_iso() -> str:
